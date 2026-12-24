@@ -1,0 +1,144 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The Alarm That Doesn't Trust You</title>
+<meta name="claude:search" content="A deliberately frustrating but beatable alarm clock game for a bad UX challenge. Stop a spinning hand, pump up the minutes, argue with the Save button, then chase a drifting Stop button.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&display=swap">
+<style>
+/* one card per step, one job per screen */
+:root{--bg:#e9ecfb;--card:#fff;--fg:#1d2147;--mute:#5a6090;--acc:#ffc02e;--ink:#1d2147;--hot:#c4302b}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#13152e;--card:#1f2249;--fg:#eef0ff;--mute:#a9aed8;--hot:#ff7a70;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#13152e;--card:#1f2249;--fg:#eef0ff;--mute:#a9aed8;--hot:#ff7a70;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font:500 17px/1.45 Nunito,system-ui,sans-serif}
+main{max-width:420px;margin:auto;padding-block:20px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));text-align:center}
+h1{font:800 28px/1.1 "Bricolage Grotesque",system-ui,sans-serif;margin:0 0 16px;text-wrap:balance}
+h2{font:800 22px "Bricolage Grotesque",system-ui,sans-serif;margin:0 0 8px}
+section{background:var(--card);border-radius:20px;padding:20px 16px}
+p{margin:8px 0;color:var(--mute)}
+button{font:800 17px Nunito,system-ui,sans-serif;border:0;border-radius:99px;padding:13px 22px;background:var(--acc);color:var(--ink);margin:6px;cursor:pointer;touch-action:manipulation}
+button.alt{background:transparent;color:var(--fg);box-shadow:inset 0 0 0 2px var(--mute)}
+.big{font:800 64px "Bricolage Grotesque",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+#dial{position:relative;width:240px;height:240px;margin:8px auto;border-radius:50%;box-shadow:inset 0 0 0 4px var(--mute)}
+#dial span{position:absolute;width:32px;margin:-13px -16px;font-weight:800}
+#hand{position:absolute;left:117px;top:45px;width:6px;height:75px;border-radius:3px;background:var(--hot);transform-origin:50% 100%}
+#arena{position:relative;height:300px;overflow:hidden}
+#stop{position:absolute;margin:0;left:30%;top:40%;transition:left .35s,top .35s}
+input{font:800 20px Nunito,system-ui,sans-serif;width:100%;box-sizing:border-box;padding:12px;border-radius:12px;border:2px solid var(--mute);background:transparent;color:var(--fg);text-align:center}
+.wob i{display:inline-block;font-style:normal;font-size:30px;font-weight:800;animation:w .9s ease-in-out infinite alternate}
+@keyframes w{from{transform:translateY(-5px) rotate(-12deg)}to{transform:translateY(5px) rotate(12deg)}}
+.ring{animation:s .12s linear infinite alternate}
+@keyframes s{from{transform:translateX(-3px)}to{transform:translateX(3px)}}
+@media (prefers-reduced-motion:reduce){.ring,.wob i{animation:none}}
+/* pixel art skin */
+*{border-radius:0!important}
+body{font:400 22px/1.2 VT323,monospace;background-image:conic-gradient(rgba(127,127,160,.14) 25%,transparent 0 50%,rgba(127,127,160,.14) 0 75%,transparent 0);background-size:16px 16px}
+h1,h2,button,.big,#q,#dial span,.wob i{font-family:"Press Start 2P",monospace!important;font-weight:400!important}
+h1{font-size:18px;line-height:1.5}h2{font-size:15px;line-height:1.6}
+section{border:4px solid var(--fg);box-shadow:8px 8px 0 var(--fg)}
+button{font-size:12px;border:3px solid var(--ink);box-shadow:4px 4px 0 var(--ink);padding:11px 14px}
+button:active{translate:4px 4px;box-shadow:none}
+button.alt{border-color:var(--fg);box-shadow:4px 4px 0 var(--fg)}
+.big{font-size:40px}#q{font-size:15px!important;line-height:1.8}#dial span{font-size:12px}.wob i{font-size:22px}
+#dial{border:4px solid var(--fg);box-shadow:none}
+input{font:400 28px VT323,monospace;border:4px solid var(--fg)}
+progress{appearance:none;-webkit-appearance:none;height:16px;border:3px solid var(--fg);background:var(--card);vertical-align:middle}
+progress::-webkit-progress-bar{background:var(--card)}
+progress::-webkit-progress-value{background:repeating-linear-gradient(90deg,var(--acc) 0 8px,transparent 8px 10px)}
+progress::-moz-progress-bar{background:var(--acc)}
+.px{image-rendering:pixelated;width:64px;height:64px}
+</style>
+<main><h1>The Alarm That Doesn't Trust You</h1><section id="s" aria-live="polite"></section></main>
+<script>
+const s=document.getElementById('s');
+let h,m,pm,timers=[],ctx,beeper;
+const clear=()=>{timers.forEach(clearInterval);timers=[]};
+const every=(f,t)=>timers.push(setInterval(f,t));
+const $=id=>document.getElementById(id);
+const time=()=>h+':'+String(m).padStart(2,'0')+' '+(pm?'PM':'AM');
+function view(html){clear();s.className='';s.innerHTML=html}
+function start(){view('<h2>Need to wake up?</h2><p><b>Turn your volume up</b> before you start.</p><button id="a">Volume is full</button>');
+ $('a').onclick=()=>{try{ctx=ctx||new (window.AudioContext||window.webkitAudioContext)();ctx.resume()}catch(e){}hour()}}
+function hour(){view('<h2>Step 1: Catch your hour</h2><div id="dial"><div id="hand"></div></div><button id="a">Stop!</button>');
+ for(let i=1;i<=12;i++){const n=document.createElement('span'),r=i*Math.PI/6;n.textContent=i;n.style.left=120+98*Math.sin(r)+'px';n.style.top=120-98*Math.cos(r)+'px';$('dial').append(n)}
+ let deg=0;every(()=>{deg=(deg+9)%360;$('hand').style.transform='rotate('+deg+'deg)'},30);
+ $('a').onclick=()=>{h=Math.round(deg/30)%12||12;view('<h2>You caught</h2><div class="big">'+h+'</div><button id="y">Keep it</button><button class="alt" id="n">Spin again</button><p>AM or PM? Guess which button is which.</p>');
+  $('y').onclick=()=>{view('<h2>Morning or night?</h2><button id="am">Not PM</button><button id="p">Not AM</button>');$('am').onclick=()=>{pm=false;minutes()};$('p').onclick=()=>{pm=true;minutes()}};
+  $('n').onclick=hour}}
+function minutes(){m=0;view('<h2>Step 2: Pump the minutes</h2><p>There is a small leak. Lock it in quickly.</p><div class="big" id="v">00</div><button id="a">Pump +4</button><button class="alt" id="one">Tiny puff +1</button><br><button id="l">Lock minutes</button>');
+ const show=()=>$('v').textContent=String(m).padStart(2,'0');
+ const add=n=>{m=(m+n)%60;show()};
+ $('a').onclick=()=>add(4);$('one').onclick=()=>add(1);
+ every(()=>{if(m>0){m--;show()}},1100);$('l').onclick=()=>save(0)}
+function save(n){const q=['Save '+time()+'?','Really? '+time()+' is very ambitious.','Last chance. Do you promise to get up?'];
+ const yes='<button id="y">'+['Save','Yes, really','I promise'][n]+'</button>',no='<button class="alt" id="n">'+['Start over','No','I cannot promise'][n]+'</button>';
+ view('<h2>'+q[n]+'</h2>'+(n==2?no+yes:yes+no));
+ $('y').onclick=()=>n<2?save(n+1):saved();$('n').onclick=hour}
+function saved(){view('<h2>Alarm saved</h2><div class="big">'+time()+'</div><p id="c">Keep this page open. It rings at that time.</p><button id="a">Test ring in 10 seconds</button>');
+ const target=new Date();target.setHours(h%12+(pm?12:0),m,0,0);if(target<=new Date())target.setDate(target.getDate()+1);
+ let left=null;every(()=>{if(left!==null){$('c').textContent='Ringing in '+left+'…';if(left--<=0)ring()}else if(Date.now()>=target)ring()},1000);
+ $('a').onclick=()=>{left=10;$('a').hidden=true}}
+function beep(){try{const o=ctx.createOscillator(),g=ctx.createGain();o.type='square';o.frequency.value=880;g.gain.value=.12;o.connect(g).connect(ctx.destination);o.start();o.stop(ctx.currentTime+.25)}catch(e){}}
+function ring(){view('<h2>WAKE UP!</h2><p id="t">The Stop button is sleepy. Catch it 4 times.</p><div id="arena"><button id="stop">Stop</button></div>');
+ clearInterval(beeper);beeper=setInterval(beep,500);s.className='ring';
+ let c=0;const b=$('stop'),move=()=>{b.style.left=Math.random()*60+'%';b.style.top=Math.random()*80+'%'};
+ every(move,900);
+ b.onclick=()=>{c++;if(c>=4)return prove();$('t').textContent=['','*yawn* 3 more','Hey! 2 more','Fine. Once more.'][c];move()}}
+function prove(){const word='I am awake';
+ view('<h2>Prove it</h2><p>Type this to silence the alarm:</p><div class="wob">'+[...word].map((x,i)=>'<i style="animation-delay:-'+(i*.17)+'s">'+(x==' '?'&nbsp;':x)+'</i>').join('')+'</div><p><input id="in" autocomplete="off" autocapitalize="off" aria-label="Type I am awake"></p><p id="e"></p>');
+ $('in').oninput=e=>{const v=e.target.value.toLowerCase().replace(/\s+/g,' ').trim();if(v==word.toLowerCase())done();else $('e').textContent=v&&!word.toLowerCase().startsWith(v)?'That sounds like sleep talking.':''}}
+function done(){clearInterval(beeper);view('<h2>Alarm off</h2><p>Congratulations. We believe you. Mostly.</p><button id="a">Set another alarm</button>');$('a').onclick=hour}
+/* Friend: the taunting host, plus extra traps */
+let trust=50,vol=.12,passed=false;
+const face=()=>{const g=['..KKKKKK..','.KYYYYYYK.','KYYYYYYYYK'];
+ const mood=trust>40?['KYKKYYKKYK','KYYKYYYKYK','KYYYYYYYYK','KYYYYYKKYK','KYYKKKYYYK']:trust>15?['KYWKYYWKYK','KYWWYYWWYK','KYYYYYYYYK','KYYKKKKYYK','KYYYYYYYYK']:['KYKYYYYKYK','KYYKYYKYYK','KYKYYYYKYK','KYKKKKKKYK','KYKWWWWKYK'];
+ const rows=[...g,...mood,'.KYKKKKYK.'.replace('KKKK','YYYY'),'..KKKKKK..'],c={K:'#1d2147',Y:'#ffc02e',W:'#fff'};
+ return '<svg class="px" viewBox="0 0 10 10" shape-rendering="crispEdges" role="img" aria-label="Friend">'+rows.map((r,y)=>[...r].map((ch,x)=>c[ch]?'<rect x="'+x+'" y="'+y+'" width="1" height="1" fill="'+c[ch]+'"/>':'').join('')).join('')+'</svg>'};
+function pix(e){const c=document.createElement('canvas');c.width=c.height=16;const x=c.getContext('2d');x.font='13px sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText(e,8,9);const i=new Image();i.src=c.toDataURL();i.alt=e;i.style.cssText='width:40px;height:40px;image-rendering:pixelated';return i}
+function say(t,d=0){trust=Math.max(0,Math.min(100,trust+d));if($('who')){$('who').innerHTML=face();$('line').textContent=t;$('tr').value=trust}}
+const lines={'Need':'An alarm? You? You missed the bus yesterday too.','Step 1':'Hurry up, the bus will not wait for you.','You':'That time? Are you waking up in your dreams?','Morning':'Be honest. Have you ever been up at 8?','Step 2':'Your attendance is leaking just like this.','Save':'First promise me a canteen treat.','Alarm saved':'Go to sleep. I am not waking you up.','WAKE':'GET UP! The college bus is about to leave!','Prove':'Say it, sleeping beauty.','Alarm off':'You are up? Historic day. Now run for the bus!'};
+const base=view;
+view=function(html){base(html);const k=Object.keys(lines).find(k=>html.includes('<h2>'+k));
+ s.insertAdjacentHTML('afterbegin','<div id="who">'+face()+'</div><p><b id="line"></b></p><label>Friend&rsquo;s trust <progress id="tr" max="100" value="'+trust+'"></progress></label>');
+ say(lines[k]||'Hmm.')};
+const realSave=save;
+save=function(n){if(n===0&&!passed)return captcha();realSave(n)};
+function captcha(){view('<h2>Are you a morning person?</h2><p>Tap everything that belongs to the morning.</p><div id="g"></div><button id="a">Verify</button>');
+ say('You, a morning person? Prove it.');
+ const picked=new Set();['🌙','🐓','🍕','☕','🦉','🌅'].forEach(x=>{const b=document.createElement('button');b.className='alt';b.append(pix(x));b.setAttribute('aria-pressed','false');
+  b.onclick=()=>{picked.has(x)?picked.delete(x):picked.add(x);b.className=picked.has(x)?'':'alt';b.setAttribute('aria-pressed',picked.has(x))};$('g').append(b)});
+ $('a').onclick=()=>{if([...picked].sort().join()===['🐓','☕','🌅'].sort().join())loading();else say('Wrong! That is what reels all night does.',-10)}}
+function loading(){view('<h2>Saving your alarm</h2><progress id="p" max="100" value="0" style="width:100%"></progress><p id="t">Writing it down…</p>');
+ let v=0,back=false,done1=false;every(()=>{v+=back&&!done1?-4:3;if(!back&&v>=96){back=true;say('I unplugged you to charge my phone.',-5);$('t').textContent='Picking it up…'}if(back&&v<=20)done1=true;$('p').value=v;if(done1&&v>=100){passed=true;realSave(0)}},80)}
+beep=function(){try{const o=ctx.createOscillator(),g=ctx.createGain();o.type='square';o.frequency.value=600+Math.random()*700;g.gain.value=vol;o.connect(g).connect(ctx.destination);o.start();o.stop(ctx.currentTime+.3)}catch(e){}if(navigator.vibrate)navigator.vibrate(200)};
+ring=function(){view('<h2>WAKE UP!</h2><p id="t">Catch the real Stop 7 times. Beware of fakes.</p><div id="arena" style="transition:transform .6s"></div>');
+ clearInterval(beeper);beeper=setInterval(beep,400);s.className='';vol=.12;let c=0;const all=[];
+ ['Stop','St0p','Stop?','Snooze','S top'].forEach(x=>{const b=document.createElement('button');b.textContent=x;b.style.cssText='position:absolute;margin:0;transition:left .18s,top .18s';
+  b.onclick=()=>{if(x==='Stop'){c++;if(c>=7)return prove2();$('t').textContent=(7-c)+' to go';say(['','Pure luck.','Still in your blanket?','Now try it upside down.','Feeling dizzy?','I am recording this...','One more, or the pillow flies.'][c],8);$('arena').style.transform=c===3||c===4?'rotate(180deg)':''}
+   else{vol=Math.min(.3,vol+.05);$('t').textContent=(7-c)+' to go';say('FAKE! Now it gets louder. Enjoy.',-10)}shuffle()};
+  $('arena').append(b);all.push(b)});
+ function shuffle(){const slots=[0,1,2,3,4].sort(()=>Math.random()-.5);all.forEach((b,i)=>{b.style.top=slots[i]*56+'px';b.style.left=Math.random()*60+'%'})}
+ shuffle();every(shuffle,1200)};
+function sums(){const r=(x,y)=>x+Math.floor(Math.random()*(y-x+1));
+ let a=r(6,12),b=r(6,9),d=r(3,9),k=r(3,9),e=r(2,9);
+ const one=[a+' × '+b+' + '+d*k+' ÷ '+d+' − '+e,a*b+k-e];
+ a=r(7,15);b=r(5,12);const c=r(4,9);d=r(3,9);k=r(3,9);e=r(2,5);const f=r(6,9);
+ return[one,['('+a+' + '+b+') × '+c+' − '+d*k+' ÷ '+d+' + '+e+' × '+f,(a+b)*c-k+e*f]]}
+let busOn=false,busTimer,busText='';
+function busTick(n){busText=n?'BUS leaves in '+n+' sec':'Bus is gone! Start saving for an auto.';if($('bus'))$('bus').textContent=busText;if(n)busTimer=setTimeout(()=>busTick(n-1),1000)}
+const ringNow=ring,show0=view;
+view=function(h){show0(h);if(busOn){s.insertAdjacentHTML('afterbegin','<p><b id="bus">'+busText+'</b></p>')}};
+ring=function(){busOn=true;clearTimeout(busTimer);ringNow();busTick(60)};
+function prove2(){const q=sums();let i=0,typed='';
+ view('<h2>Friend\'s maths test</h2><p id="n"></p><div style="font:800 26px sans-serif" id="q"></div><div class="big" id="o">?</div><div id="k"></div>');say('Use BODMAS. And you want to be an engineer?');
+ const show=()=>{$('n').textContent='Question '+(i+1)+' of 2';$('q').textContent=q[i][0];$('o').textContent='?';typed=''};
+ const keys=()=>{$('k').innerHTML='';[0,1,2,3,4,5,6,7,8,9].sort(()=>Math.random()-.5).forEach(d=>{const x=document.createElement('button');x.textContent=d;
+  x.onclick=()=>{typed+=d;$('o').textContent=typed;const ans=String(q[i][1]);
+   if(typed===ans){if(i++===1)return fake();show();say('One right? Who did you copy from?',5)}
+   else if(typed.length>=ans.length){q[i]=sums()[i];show();say('This is why you have backlogs. New question!',-10)}keys()};$('k').append(x)})};show();keys()}
+function fake(){clearInterval(beeper);view('<h2>Alarm off</h2><p>Sweet dreams.</p>');say('Well done, topper! Sleep now.',10);
+ timers.push(setTimeout(()=>{beeper=setInterval(beep,400);prove();say('HA! You fell for that? GET UP!')},2500))}
+const realDone=done;
+done=function(){clearTimeout(busTimer);busOn=false;realDone();passed=false;vol=.12;$('a').onclick=()=>{trust=50;hour()}};
+start();
+</script>
